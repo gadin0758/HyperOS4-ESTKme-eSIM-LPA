@@ -5,6 +5,6 @@ public final class ModemSimTypeGuardHelper {
     private ModemSimTypeGuardHelper() {}
 
     public static Boolean isBypassActive() {
-        return ModemSimTypeGuard.BYPASS_SET_ESIM_HOOK.get();
+        return ModemSimTypeGuard.isBypassActive();
     }
 }

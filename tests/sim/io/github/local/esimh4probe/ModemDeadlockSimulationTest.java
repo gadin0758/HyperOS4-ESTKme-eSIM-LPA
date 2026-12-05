@@ -77,6 +77,7 @@ public final class ModemDeadlockSimulationTest {
         testScenario4_FallbackToBroadcastWhenReflectionUnavailable();
         testScenario5_HealthyModemNoopOnStartup();
         testScenario6_RebootPersistenceAndCardRemovalGuard();
+        testScenario7_CrossThreadNativeRestoreWindow();
 
         System.out.println("\n=== 测试汇总: PASS=" + passed + ", FAIL=" + failed + " ===");
         if (failed > 0) {
@@ -244,5 +245,29 @@ public final class ModemDeadlockSimulationTest {
         MiuiEsimManagerBase.sim2PhysicalCardInserted = true;
         MiuiEsimManagerBase.syncModemProps();
         assertEquals("重插并卸载模块后 SIM2 保持 LOADED,LOADED", "LOADED,LOADED", ProbeInspector.getProp("gsm.sim.state", ""));
+    }
+
+    /** 场景 7：验证 5 秒跨线程恢复窗口放行异步 Binder/Handler 回调。 */
+    private static void testScenario7_CrossThreadNativeRestoreWindow() {
+        System.out.println("\n[场景 7] 验证 5 秒跨线程恢复放行窗口（异步线程调用不被 Hook 拦截）");
+        MiuiEsimManagerBase.resetSimulation(true);
+        ModemSimTypeGuard.resetTrackingForTest();
+
+        MiuiEsimManagerBase.getInstance().setEsimState(0);
+        MiuiEsimManagerBase.compatHookBlockingOuterSetEsimState = true;
+
+        // 开启跨线程原生恢复窗口，在全新后台线程调用外部 setEsimState(1)
+        ModemSimTypeGuard.openNativeRestoreWindow(ModemSimTypeGuard.NATIVE_RESTORE_WINDOW_MS);
+        final int[] workerRc = {-1};
+        Thread worker = new Thread(() -> workerRc[0] = MiuiEsimManagerBase.getInstance().setEsimState(1), "Binder-Sim");
+        worker.start();
+        try {
+            worker.join(3000L);
+        } catch (InterruptedException ignored) {
+        }
+        assertEquals("跨线程调用原生 setEsimState(1) 返回 rc=0", 0, workerRc[0]);
+        assertEquals("跨线程调用未被外部 Hook 拦截", 0, MiuiEsimManagerBase.outerInterceptedCount);
+        assertEquals("基带 EFS 在跨线程回调中恢复为 state=1", 1, MiuiEsimManagerBase.modemEfsSimType);
+        assertEquals("gsm.sim.state 恢复为 LOADED,LOADED", "LOADED,LOADED", ProbeInspector.getProp("gsm.sim.state", ""));
     }
 }

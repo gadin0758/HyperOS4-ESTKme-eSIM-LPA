@@ -451,7 +451,7 @@ public final class CompatModule extends XposedModule {
                         && method.getParameterCount() == 0 && method.getReturnType() == boolean.class) {
                     final boolean checkActiveState = "isEsimActive".equals(mName);
                     hook(method).intercept(chain -> {
-                        if (!active()) return chain.proceed();
+                        if (!active() || ModemSimTypeGuard.isBypassActive()) return chain.proceed();
                         Context ctx = resolvePhoneContext(phoneCtxField);
                         if (ctx == null || !CardTypeGuard.isEuicc(ctx)) return false;
                         if (!checkActiveState) return true;
@@ -478,7 +478,7 @@ public final class CompatModule extends XposedModule {
                         && method.getParameterTypes()[0] == int.class
                         && method.getReturnType() == int.class) {
                     hook(method).intercept(chain -> {
-                        if (Boolean.TRUE.equals(ModemSimTypeGuard.BYPASS_SET_ESIM_HOOK.get())) {
+                        if (ModemSimTypeGuard.isBypassActive()) {
                             return chain.proceed();
                         }
                         if (!active()) return chain.proceed();
@@ -489,7 +489,7 @@ public final class CompatModule extends XposedModule {
                     });
                 } else if ("getEsimGPIOState".equals(mName) && method.getParameterCount() == 0) {
                     hook(method).intercept(chain -> {
-                        if (!active()) return chain.proceed();
+                        if (!active() || ModemSimTypeGuard.isBypassActive()) return chain.proceed();
                         Context ctx = resolvePhoneContext(phoneCtxField);
                         return ctx != null && Settings.Secure.getInt(ctx.getContentResolver(), CardTypeGuard.KEY_ENABLE_ESIM, 0) == 1 ? 0 : 1;
                     });

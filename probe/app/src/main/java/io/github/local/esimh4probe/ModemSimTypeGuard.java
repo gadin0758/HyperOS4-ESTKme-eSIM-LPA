@@ -40,9 +40,30 @@ final class ModemSimTypeGuard {
      */
     static final ThreadLocal<Boolean> BYPASS_SET_ESIM_HOOK = ThreadLocal.withInitial(() -> Boolean.FALSE);
 
+    /**
+     * 跨线程原生恢复放行窗口（5 秒，参考 PR #4 @Lucas04-nhr 思路）：
+     * 防止小米原生 setEsimState(1) 内部切换到 Handler/Binder 线程回调其他被 Hook 方法时被误拦截。
+     */
+    static final long NATIVE_RESTORE_WINDOW_MS = 5000L;
+    private static volatile long nativeRestoreUntilMs = 0L;
+
     private static volatile int lastRestoreRc = Integer.MIN_VALUE;
     private static volatile String lastRestorePath = "none";
     private static volatile long lastRestoreAtMs = 0L;
+
+    /** 当前是否处于原生恢复放行期（同线程 ThreadLocal 或 5 秒跨线程窗口内）。 */
+    static boolean isBypassActive() {
+        return Boolean.TRUE.equals(BYPASS_SET_ESIM_HOOK.get())
+                || System.currentTimeMillis() < nativeRestoreUntilMs;
+    }
+
+    /** 开启跨线程原生恢复放行窗口。 */
+    static void openNativeRestoreWindow(long durationMs) {
+        long deadline = System.currentTimeMillis() + Math.max(0L, durationMs);
+        if (deadline > nativeRestoreUntilMs) {
+            nativeRestoreUntilMs = deadline;
+        }
+    }
 
     /** 底层基带诊断快照（只读、脱敏）。 */
     static final class DiagnosticSnapshot {
@@ -202,6 +223,7 @@ final class ModemSimTypeGuard {
         int rc = -1;
         String usedPath = "failed";
 
+        openNativeRestoreWindow(NATIVE_RESTORE_WINDOW_MS);
         rc = backend.invokeInnerSetEsimState(MI_SIM_TYPE_PHYSICAL);
         if (rc == 0) {
             usedPath = "inner_setEsimState(1)";
@@ -251,6 +273,7 @@ final class ModemSimTypeGuard {
         lastRestoreRc = Integer.MIN_VALUE;
         lastRestorePath = "none";
         lastRestoreAtMs = 0L;
+        nativeRestoreUntilMs = 0L;
     }
 
     /** 创建面向真实 com.android.phone 进程的反射后端。 */
